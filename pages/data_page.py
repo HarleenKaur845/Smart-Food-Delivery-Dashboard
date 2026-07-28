@@ -7,20 +7,6 @@ def data_page():
     df = load_data()
     apply_theme("data")
 
-    st.markdown(
-        """
-        <style>
-        .hero-container p, [data-testid="stHeader"] ~ div p {
-            text-align: center !important;
-        }
-        .section-title, .card p, div[data-testid="stMarkdownContainer"] div p {
-            text-align: left !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True
-    )
-
     page_hero(
         "Dataset Explorer",
         "Search, Filter & Inspect The Data",
@@ -83,42 +69,27 @@ def data_page():
 
     tab_dataset, tab_stats = st.tabs(["Dataset View", "Statistical Summary"])
 
+    # Formatters mirror what used to be st.column_config — kept here so the
+    # themed HTML table shows the same currency / rating / time formatting.
+    formatters = {}
+    if "Average Rating" in display_df.columns:
+        formatters["Average Rating"] = lambda v: f"{v:.2f} \u2605"
+    if "Price" in display_df.columns:
+        formatters["Price"] = lambda v: f"\u20b9 {v:.0f}"
+    if "Total Ratings" in display_df.columns:
+        formatters["Total Ratings"] = lambda v: f"{int(v):,}"
+    if "Delivery Time" in display_df.columns:
+        formatters["Delivery Time"] = lambda v: f"{int(v)} min"
+
     with tab_dataset:
-        st.markdown('<div class="section-title" style="margin-top:14px;">Quick Preview</div>', unsafe_allow_html=True)
+        st.markdown("<br>", unsafe_allow_html=True)
         if not display_df.empty:
-            st.markdown(styled_table_html(display_df, max_rows=8), unsafe_allow_html=True)
+            st.markdown(
+                styled_table_html(display_df, max_rows=300, column_formatters=formatters, max_height="480px"),
+                unsafe_allow_html=True
+            )
         else:
             st.warning("No data matches your filters.")
-
-        st.markdown(f"""
-            <div style="background: linear-gradient(90deg, rgba(255,107,53,.12), rgba(255,59,92,.06));
-                        border: 1px solid rgba(255,107,53,.3); border-bottom: none;
-                        border-radius: 14px 14px 0 0; padding: 14px 20px;
-                        display:flex; align-items:center; justify-content:space-between; margin-top:14px;">
-                <span style="font-weight:700; color:{ORANGE}; letter-spacing:.5px;">Full Table — Sortable &amp; Scrollable</span>
-                <span style="color:#9A8776; font-size:12.5px;">{len(display_df):,} rows</span>
-            </div>
-        """, unsafe_allow_html=True)
-
-        column_config = {}
-        if "Average Rating" in display_df.columns:
-            column_config["Average Rating"] = st.column_config.ProgressColumn(
-                "Average Rating", format="%.2f ★", min_value=0, max_value=5
-            )
-        if "Price" in display_df.columns:
-            column_config["Price"] = st.column_config.NumberColumn("Price", format="₹ %.0f")
-        if "Total Ratings" in display_df.columns:
-            column_config["Total Ratings"] = st.column_config.NumberColumn("Total Ratings", format="%d")
-        if "Delivery Time" in display_df.columns:
-            column_config["Delivery Time"] = st.column_config.NumberColumn("Delivery Time", format="%d min")
-
-        st.dataframe(
-            display_df,
-            use_container_width=True,
-            hide_index=True,
-            column_config=column_config,
-            height=460,
-        )
 
     with tab_stats:
         st.markdown("<br>", unsafe_allow_html=True)

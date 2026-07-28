@@ -134,11 +134,23 @@ def apply_theme(page="home"):
     [data-testid="stHeader"] {{ background-color: transparent !important; }}
     h1, h2, h3 {{ font-family: 'Sora', sans-serif; }}
 
-    /* Force cards in the same row to match the tallest one */
+    /* Force cards in the same row to match the tallest one.
+       Scoped tightly: only markdown-rendered content (our HTML cards)
+       *inside* a multi-column row is affected. Using :has() to target
+       only element-containers that wrap markdown (not widgets like
+       selectboxes/buttons/charts) keeps everything else on the page
+       — hero box, tabs, dataframes, plots — completely untouched. */
     [data-testid="stHorizontalBlock"] {{ align-items: stretch !important; }}
-    [data-testid="column"] {{ display: flex !important; flex-direction: column !important; }}
-    [data-testid="column"] > div {{ height: 100%; }}
-    [data-testid="column"] [data-testid="stVerticalBlock"] {{ height: 100%; }}
+    [data-testid="column"] {{ height: 100% !important; }}
+    [data-testid="column"] [data-testid="stVerticalBlockBorderWrapper"],
+    [data-testid="column"] [data-testid="stVerticalBlock"] {{
+        height: 100% !important;
+    }}
+    [data-testid="column"] [data-testid="element-container"]:has(> [data-testid="stMarkdown"]),
+    [data-testid="column"] [data-testid="stMarkdown"],
+    [data-testid="column"] [data-testid="stMarkdownContainer"] {{
+        height: 100% !important;
+    }}
 
     /* Sidebar (the part outside the option_menu iframe) */
     [data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child,
@@ -312,14 +324,17 @@ def apply_theme(page="home"):
         color: var(--orange2); text-transform: uppercase; letter-spacing: 1px;
         font-size: 11px; font-weight: 800; padding: 15px 18px; text-align: left;
         border-bottom: 2px solid var(--orange); white-space: nowrap;
+        position: sticky; top: 0; z-index: 1;
+        backdrop-filter: blur(8px);
     }}
     .styled-table tbody td {{ padding: 12px 18px; color: #D8C4B0; border-bottom: 1px solid rgba(255,255,255,.05); white-space: nowrap; }}
     .styled-table tbody tr {{ animation: fadeInUp .5s ease both; transition: background .2s ease, transform .15s ease; }}
     .styled-table tbody tr:nth-child(even) {{ background: rgba(255,255,255,.02); }}
     .styled-table tbody tr:hover {{ background: rgba(255,107,53,.12); }}
     .styled-table tbody tr:hover td {{ color: var(--cream); }}
-    .styled-table-wrap::-webkit-scrollbar {{ height: 8px; }}
+    .styled-table-wrap::-webkit-scrollbar {{ height: 8px; width: 8px; }}
     .styled-table-wrap::-webkit-scrollbar-thumb {{ background: var(--orange); border-radius: 8px; }}
+    .styled-table-note {{ font-size: 11.5px; color: #9A8776; padding: 8px 4px; font-style: italic; }}
     </style>
 
     <div class='blob1'></div>
@@ -356,23 +371,42 @@ def stagger_style(i, base_delay=0.09):
     return f'style="animation-delay:{i * base_delay:.2f}s;"'
 
 
-def styled_table_html(df, max_rows=12):
-    """A themed HTML preview table — glowing header, hover-lit rows, staggered entrance.
-    Use for a short, beautiful preview; keep st.dataframe alongside it for full
-    sorting/scrolling on large tables (HTML tables don't scale to thousands of rows)."""
-    preview = df.head(max_rows)
-    header_html = "".join(f"<th>{c}</th>" for c in preview.columns)
+def styled_table_html(df, max_rows=300, column_formatters=None, max_height=None):
+    """A themed HTML table — glowing header, hover-lit rows, staggered entrance.
+    column_formatters: optional {column_name: lambda value: display_string}.
+    max_height: e.g. "460px" — makes the table scroll with a sticky header,
+    so this can fully replace st.dataframe (which can't be restyled with CSS,
+    since it's canvas-rendered) instead of just being a small preview."""
+    column_formatters = column_formatters or {}
+    shown = df.head(max_rows)
+    truncated = len(df) > max_rows
+
+    header_html = "".join(f"<th>{c}</th>" for c in shown.columns)
     rows_html = []
-    for i, (_, row) in enumerate(preview.iterrows()):
-        cells = "".join(f"<td>{row[c]}</td>" for c in preview.columns)
-        rows_html.append(f'<tr style="animation-delay:{i * 0.04:.2f}s;">{cells}</tr>')
+    for i, (_, row) in enumerate(shown.iterrows()):
+        cells = []
+        for c in shown.columns:
+            val = row[c]
+            if c in column_formatters:
+                try:
+                    val = column_formatters[c](val)
+                except Exception:
+                    pass
+            cells.append(f"<td>{val}</td>")
+        rows_html.append(f'<tr style="animation-delay:{min(i * 0.03, 0.6):.2f}s;">{"".join(cells)}</tr>')
+
+    style = f'style="max-height:{max_height}; overflow-y:auto;"' if max_height else ""
+    note = (f'<div class="styled-table-note">Showing first {max_rows:,} of {len(df):,} rows — '
+            f'use search &amp; filters above to narrow this down.</div>') if truncated else ""
+
     return f"""
-    <div class="styled-table-wrap">
+    <div class="styled-table-wrap" {style}>
         <table class="styled-table">
             <thead><tr>{header_html}</tr></thead>
             <tbody>{''.join(rows_html)}</tbody>
         </table>
     </div>
+    {note}
     """
 
 
